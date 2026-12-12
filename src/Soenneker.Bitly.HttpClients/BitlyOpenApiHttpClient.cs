@@ -14,6 +14,8 @@ namespace Soenneker.Bitly.HttpClients;
 /// <inheritdoc cref="IBitlyOpenApiHttpClient" />
 public sealed class BitlyOpenApiHttpClient : IBitlyOpenApiHttpClient
 {
+    private readonly string _httpClientCacheKey = $"{nameof(BitlyOpenApiHttpClient)}:{Guid.NewGuid():N}";
+
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
@@ -27,7 +29,7 @@ public sealed class BitlyOpenApiHttpClient : IBitlyOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(nameof(BitlyOpenApiHttpClient), (config: _config, baseUrl: _config["Bitly:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Bitly:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
         {
             var apiKey = state.config.GetStringStrict("Bitly:ApiKey");
             string authHeaderName = state.config["Bitly:AuthHeaderName"] ?? "Authorization";
@@ -47,11 +49,11 @@ public sealed class BitlyOpenApiHttpClient : IBitlyOpenApiHttpClient
 
     public void Dispose()
     {
-        _httpClientCache.RemoveSync(nameof(BitlyOpenApiHttpClient));
+        _httpClientCache.RemoveSync(_httpClientCacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return _httpClientCache.Remove(nameof(BitlyOpenApiHttpClient));
+        return _httpClientCache.Remove(_httpClientCacheKey);
     }
 }
