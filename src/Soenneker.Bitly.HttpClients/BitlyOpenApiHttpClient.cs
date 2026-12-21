@@ -14,12 +14,17 @@ namespace Soenneker.Bitly.HttpClients;
 /// <inheritdoc cref="IBitlyOpenApiHttpClient" />
 public sealed class BitlyOpenApiHttpClient : IBitlyOpenApiHttpClient
 {
-    private readonly string _httpClientCacheKey = $"{nameof(BitlyOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(BitlyOpenApiHttpClient) + ":";
+    private readonly string _httpClientCacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
-    private const string _prodBaseUrl = "https://api-ssl.bitly.com/v4/";
+    private static readonly Uri _prodBaseAddress = new("https://api-ssl.bitly.com/v4/");
 
     public BitlyOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -29,16 +34,17 @@ public sealed class BitlyOpenApiHttpClient : IBitlyOpenApiHttpClient
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["Bitly:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("Bitly:ApiKey");
-            string authHeaderName = state.config["Bitly:AuthHeaderName"] ?? "Authorization";
-            string authHeaderValueTemplate = state.config["Bitly:AuthHeaderValueTemplate"] ?? "Bearer {token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? baseUrl = config["Bitly:ClientBaseUrl"];
+            var apiKey = config.GetStringStrict("Bitly:ApiKey");
+            string authHeaderName = config["Bitly:AuthHeaderName"] ?? "Authorization";
+            string? template = config["Bitly:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? "Bearer " + apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
                     {authHeaderName, authHeaderValue},
